@@ -2,30 +2,9 @@ using Npgsql;
 
 namespace TravelTime.PathFinding.Tests;
 
-public class PostgresRoadGraphLoaderTests
+[Trait("Category", "Integration")]
+public class PostgresRoadGraphLoaderIntegrationTests
 {
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(double.NaN)]
-    [InlineData(double.PositiveInfinity)]
-    public async Task LoadAsync_ShouldRejectInvalidFallbackSpeed(double speedKmh)
-    {
-        // Arrange
-        await using var connection = new NpgsqlConnection();
-
-        // Act and assert
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            PostgresRoadGraphLoader.LoadAsync(connection, speedKmh));
-    }
-
-    [Fact]
-    public async Task LoadAsync_ShouldRejectNullConnection()
-    {
-        // Act and assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() => PostgresRoadGraphLoader.LoadAsync(null!, 36));
-    }
-
     [PostgresFact]
     [Trait("Category", "Database")]
     public async Task LoadAsync_ShouldUseValidTrainingDurationsAndFallbackForUnobservedSegments()
@@ -151,6 +130,6 @@ public sealed class PostgresFactAttribute : FactAttribute
     public PostgresFactAttribute()
     {
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ROUTING_TEST_CONNECTION_STRING")))
-            Skip = "Set ROUTING_TEST_CONNECTION_STRING to run PostgreSQL integration tests.";
+            Skip = "INTEGRATION NOT RUN: set ROUTING_TEST_CONNECTION_STRING, or run ./scripts/test.sh integration.";
     }
 }

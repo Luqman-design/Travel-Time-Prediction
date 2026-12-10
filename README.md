@@ -197,24 +197,86 @@ uvicorn api:app --port 8001
 
 Both sides use `osm_edges.fid` as the segment ID, so the list is passed on unchanged.
 
-### Database integration tests
+## Tests
 
-Normal test runs skip the PostgreSQL integration tests unless a connection is supplied:
-
-```bash
-dotnet test backend/TravelTime.PathFinding.Tests/TravelTime.PathFinding.Tests.csproj
-```
-
-To include the integration tests against an existing aSTEP PostGIS database:
+Run each group from the repository root. Docker Desktop (or Docker Engine with Compose v2)
+must be running. No aSTEP database, `.env`, production models, credentials, local .NET/Python,
+Node installation or separately installed browser is required for the Docker commands:
 
 ```bash
-export ROUTING_TEST_CONNECTION_STRING="$ROUTING_CONNECTION_STRING"
-dotnet test backend/TravelTime.PathFinding.Tests/TravelTime.PathFinding.Tests.csproj
+./scripts/test.sh unit
+./scripts/test.sh integration
+./scripts/test.sh e2e
 ```
 
-These tests require permission to create temporary tables. Fixtures use connection-local
-temporary tables that disappear when the connection closes; the shared dataset is untouched.
-They cover historical averages, dataset separation, invalid observations, fallback, directed
-and parallel IDs, bad graph data, and the path from database rows through snapping to a route.
+The first run downloads/builds images and dependencies. Later runs reuse the build cache.
+The PostGIS image uses `linux/amd64` (Docker Desktop emulates it on Apple Silicon).
+Each invocation uses a unique Compose project, private network, no published host ports,
+an ephemeral PostGIS database and a private model volume. Services pass readiness checks
+before tests start. The runner removes its containers, network and model volume on exit,
+including after a failing test. It never uses the production Compose stack or reads `.env`.
+Startup/build failures return a nonzero exit code and `FAILED or NOT RUN`; missing Docker
+returns `NOT RUN`, never a successful integration result.
+
+### Unit tests
+
+All existing unit test cases and assertions remain in the single xUnit v2/VSTest project,
+under `backend/TravelTime.PathFinding.Tests/Unit`, tagged `Category=Unit`. This includes the
+HTTP predictor tests with a simulated handler, and loader argument validation. With a local
+.NET 10 SDK the equivalent command is:
+
+```bash
+dotnet test backend/TravelTime.PathFinding.Tests/TravelTime.PathFinding.Tests.csproj --filter Category=Unit
+```
+
+### Integration tests
+
+`Integration/` is tagged `Category=Integration`. The five existing `[PostgresFact]` cases
+retain their original assertions and connection-local temporary tables. New HTTP tests
+exercise the unmodified ASP.NET Core API with a PostGIS-loaded graph and the real FastAPI
+`POST /predict`, including invalid/missing snaps, disconnected points, partial segments,
+ordered IDs, curved geometry, distance, departure-dependent predictions and HTTP 503 fallback.
+The fallback API points to a separate controlled failure service; the successful prediction
+path never replaces the Python predictor or model loader with a mock.
+
+The common [synthetic fixture](tests/fixtures/network.json) defines a three-segment route,
+a slower alternative and a disconnected road. Origin and destination are off-road near
+the **middle** of their segments. Expected travel is 4 km with fractions `0.5→1, 0→1, 0→0.5`.
+Static weights from training trajectories give `0.5*100 + 200 + 0.5*300 = 400 s`.
+The deterministic `fixture-tree` predicts **480 s at 08:30** and **960 s at 17:30**.
+It is a real small scikit-learn tree, generated without production data or random training,
+using the existing `LATEST`, `network.npz`, `historical.npz`, `features.json` and `model.joblib`
+formats in an isolated `TTP_MODEL_STORE`. Only fixture setup writes the test database.
+
+For debugging an already-started isolated stack, the direct filter is:
+
+```bash
+dotnet test backend/TravelTime.PathFinding.Tests/TravelTime.PathFinding.Tests.csproj \
+  --filter Category=Integration --logger 'console;verbosity=normal'
+```
+
+This direct command needs `ROUTING_TEST_CONNECTION_STRING` for the loader cases, and also
+`ROUTING_TEST_API_URL`, `ROUTING_TEST_FALLBACK_API_URL`, `ROUTING_TEST_ML_URL` and
+`ROUTING_TEST_FAILURE_URL` for the API cases. They must point to the synthetic test stack,
+not the shared database. If settings are absent, xUnit explicitly reports skipped cases
+with `INTEGRATION NOT RUN` and the missing variable names. **A skipped direct run is not
+an integration pass.** Prefer `./scripts/test.sh integration`, which provisions everything
+and fails if the test infrastructure is unavailable.
+
+### End-to-end test
+
+One Chromium Playwright test in [frontend/e2e](frontend/e2e/travel-time.spec.ts) opens the
+real production-built frontend, places both pins with map clicks, verifies they move onto
+the road, selects departure time and clicks **Udregn rejsetid**. It checks the real request,
+ML result/source, visible distance/time and the drawn route geometry. It uses exactly the
+same synthetic graph and model as the integration suite. Only external OpenStreetMap tile
+requests are fulfilled with a local transparent image; the app's own API requests are not
+intercepted. The test network has no internet access.
+
+The Playwright package and browser image are pinned to the same version. Failure screenshots
+and traces are written to `frontend/test-results/` (ignored by Git). To inspect a trace with
+local Node dependencies installed, run `cd frontend && npx playwright show-trace <trace.zip>`.
+For an already-running isolated stack, `npm ci && npm run test:e2e` in `frontend/` accepts
+`E2E_BASE_URL` and `E2E_API_URL`; without both, it fails explicitly with `E2E NOT RUN`.
 
 Connection pooling and resource disposal follow the [Npgsql usage guidance](https://www.npgsql.org/doc/basic-usage.html).

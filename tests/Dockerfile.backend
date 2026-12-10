@@ -1,0 +1,7 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0
+WORKDIR /repo
+COPY backend backend
+COPY tests/fixtures tests/fixtures
+RUN dotnet restore backend/TravelTime.PathFinding.Tests/TravelTime.PathFinding.Tests.csproj \
+    && dotnet build backend/TravelTime.PathFinding.Tests/TravelTime.PathFinding.Tests.csproj --no-restore
+ENTRYPOINT ["dotnet", "test", "backend/TravelTime.PathFinding.Tests/TravelTime.PathFinding.Tests.csproj", "--no-build", "--logger", "console;verbosity=normal"]
