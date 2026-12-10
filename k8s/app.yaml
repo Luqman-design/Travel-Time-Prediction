@@ -1,0 +1,116 @@
+# Kubernetes setup for our app on cs-astep02.srv.aau.dk (from the aSTEP Web-App template).
+# Served at https://cs-astep02.srv.aau.dk/travel-time-prediction-gr10
+# Changed from the template: ROUTING_FALLBACK_SPEED_KMH, a startupProbe and more memory,
+# because the API loads the whole Beijing road graph before it starts listening.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: travel-time-prediction-gr10
+  namespace: main
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: travel-time-prediction-gr10
+  template:
+    metadata:
+      labels:
+        app: travel-time-prediction-gr10
+    spec:
+      containers:
+        - name: travel-time-prediction-gr10
+          # The workflow replaces :latest with the commit's image on every deploy.
+          image: ghcr.io/astep-aau/travel-time-prediction-gr10:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: PORT
+              value: "3000"
+            - name: BASE_PATH
+              value: /travel-time-prediction-gr10
+            # Routing uses this speed for road segments without historical travel times.
+            - name: ROUTING_FALLBACK_SPEED_KMH
+              value: "36"
+            # Shared database. We only read the shared tables osm_nodes, osm_edges and trajectories.
+            - name: POSTGRES_HOST
+              value: dataset-postgres.main.svc.cluster.local
+            - name: POSTGRES_PORT
+              value: "5432"
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: POSTGRES_DB
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: POSTGRES_PASSWORD
+          # Loading the road graph takes minutes, and the app only listens once it is done.
+          # Allow up to 15 minutes (90 x 10 s) before the other probes start.
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+          resources:
+            # Measured locally: about 265 MB once the graph is loaded.
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1536Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: travel-time-prediction-gr10
+  namespace: main
+spec:
+  selector:
+    app: travel-time-prediction-gr10
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: travel-time-prediction-gr10
+  namespace: main
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - cs-astep02.srv.aau.dk
+      secretName: cs-astep02-tls
+  rules:
+    - host: cs-astep02.srv.aau.dk
+      http:
+        paths:
+          # The path is passed on unchanged: /travel-time-prediction-gr10/snap reaches the app as is.
+          - path: /travel-time-prediction-gr10
+            pathType: Prefix
+            backend:
+              service:
+                name: travel-time-prediction-gr10
+                port:
+                  number: 80

@@ -1,0 +1,8 @@
+# Keep the Docker build small: only frontend/ and backend/ sources are needed.
+.git
+ml
+**/node_modules
+**/dist
+**/bin
+**/obj
+**/.env

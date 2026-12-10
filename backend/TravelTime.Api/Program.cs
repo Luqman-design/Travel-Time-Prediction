@@ -4,7 +4,14 @@ using Npgsql;
 using TravelTime.PathFinding;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.UseUrls("http://0.0.0.0:8000");
+
+// Locally the API listens on port 8000. On the aSTEP server, k8s/app.yaml sets PORT=3000.
+var port = builder.Configuration["PORT"] ?? "8000";
+builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+
+// On the aSTEP server the app is served under a path, such as /travel-time-prediction-gr10.
+// Empty locally, so the API stays at http://localhost:8000/.
+var basePath = (builder.Configuration["BASE_PATH"] ?? "").TrimEnd('/');
 
 builder.Services.AddOpenApi();
 
@@ -15,11 +22,25 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
     policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
 
+// The aSTEP server gives the shared database as POSTGRES_HOST, POSTGRES_PORT and so on.
+// Locally, ROUTING_CONNECTION_STRING is used instead.
 var routingConnectionString = builder.Configuration["ROUTING_CONNECTION_STRING"];
+if (string.IsNullOrWhiteSpace(routingConnectionString) && !string.IsNullOrWhiteSpace(builder.Configuration["POSTGRES_HOST"]))
+{
+    routingConnectionString = new NpgsqlConnectionStringBuilder
+    {
+        Host = builder.Configuration["POSTGRES_HOST"],
+        Port = int.TryParse(builder.Configuration["POSTGRES_PORT"], out var postgresPort) ? postgresPort : 5432,
+        Database = builder.Configuration["POSTGRES_DB"],
+        Username = builder.Configuration["POSTGRES_USER"],
+        Password = builder.Configuration["POSTGRES_PASSWORD"],
+    }.ConnectionString;
+}
+
 var routingFallbackSpeed = builder.Configuration["ROUTING_FALLBACK_SPEED_KMH"];
 
 if (string.IsNullOrWhiteSpace(routingConnectionString))
-    throw new InvalidOperationException("Set ROUTING_CONNECTION_STRING to connect to the road network database.");
+    throw new InvalidOperationException("Set ROUTING_CONNECTION_STRING (or the POSTGRES_* variables) to connect to the road network database.");
 
 if (!double.TryParse(routingFallbackSpeed, NumberStyles.Float, CultureInfo.InvariantCulture, out var fallbackSpeedKmh)
     || !double.IsFinite(fallbackSpeedKmh) || fallbackSpeedKmh <= 0)
@@ -55,6 +76,24 @@ app.Logger.LogInformation(
     loadedRoadGraph.Graph.NodeCount, loadedRoadGraph.Graph.Segments.Count,
     loadedRoadGraph.HistoricalSegments, loadedRoadGraph.FallbackSegments);
 
+if (basePath != "")
+{
+    // The server passes /<name>/... on unchanged. Send /<name> to /<name>/ so the page's
+    // relative links resolve under the path, then strip the path before routing.
+    app.Use(async (context, next) =>
+    {
+        if (context.Request.Path.Equals(basePath, StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.Redirect(basePath + "/" + context.Request.QueryString);
+            return;
+        }
+        await next();
+    });
+    app.UsePathBase(basePath);
+}
+// UseRouting must come after UsePathBase, so endpoints match the path without the prefix.
+app.UseRouting();
+
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
@@ -62,6 +101,11 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors();
+
+// In the Docker image the built frontend lies in wwwroot (see the Dockerfile in the repo root).
+// Locally there is no wwwroot, and the frontend runs on its own with npm run dev.
+app.UseDefaultFiles();
+app.UseStaticFiles();
 
 app.MapGet("/health", () => new { Status = "ok" });
 

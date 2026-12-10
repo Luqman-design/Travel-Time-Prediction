@@ -1,7 +1,9 @@
 // Alle kald til backenden samlet ét sted. Feltnavnene er snake_case, fordi backenden
 // serialiserer JSON sådan (se Program.cs).
 
-// Kan overskrives med VITE_API_URL i en .env-fil, fx når backenden kører på en server
+// Kan overskrives med VITE_API_URL i en .env-fil, fx når backenden kører på en server.
+// The Docker image builds with VITE_API_URL='.', so calls go to ./snap and so on, relative to the page:
+// on the aSTEP server that is /travel-time-prediction-gr10/snap.
 export const API_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
 
 export type Coordinate = { lat: number; lon: number };

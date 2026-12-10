@@ -32,6 +32,33 @@ the API uses its static travel-time estimate. To change the frontend's API addre
 set `VITE_API_URL` in `.env` and rebuild the frontend with
 `docker compose build frontend`.
 
+## Deployment on the aSTEP server
+
+The app runs at <https://cs-astep02.srv.aau.dk/travel-time-prediction-gr10/> and is linked
+from the aSTEP hub at <https://cs-astep02.srv.aau.dk/webapp>. It follows the template in
+[astep-aau/Web-App](https://github.com/astep-aau/Web-App/tree/main/templates/group-repo).
+
+- `Dockerfile` (repo root) builds one image: the .NET API, which also serves the built
+  frontend from `wwwroot`. It listens on port 3000.
+- `.github/workflows/deploy.yml` builds and deploys the image on every push to `main` in the
+  `astep-aau` copy of the repo. It does nothing in other copies.
+- `k8s/app.yaml` runs it under the path `/travel-time-prediction-gr10`. The API reads the
+  path from `BASE_PATH` and the shared database from the `POSTGRES_*` variables. Loading the
+  road graph takes a few minutes, so the startup probe allows up to 15 minutes.
+
+The ML service is not deployed yet, so the server uses the static travel-time estimate.
+
+Test the image locally before pushing (here against the local aSTEP database container):
+
+```bash
+docker build -t travel-time-prediction-gr10 .
+docker run --rm --network database_default -p 3001:3000 \
+  -e BASE_PATH=/travel-time-prediction-gr10 -e ROUTING_FALLBACK_SPEED_KMH=36 \
+  -e POSTGRES_HOST=database-db-1 -e POSTGRES_DB=data -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
+  travel-time-prediction-gr10
+# then open http://localhost:3001/travel-time-prediction-gr10/
+```
+
 ## Route planning and the aSTEP database
 
 `PostgresRoadGraphLoader` reads the aSTEP PostgreSQL/PostGIS database into a `RoadGraph`.

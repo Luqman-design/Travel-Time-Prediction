@@ -1,0 +1,56 @@
+# Builds the Dockerfile in the repo root and deploys it to cs-astep02.srv.aau.dk on every push to main
+# (from the aSTEP Web-App template). Only runs in the astep-aau copy of the repo: the personal
+# fork has no access to the server or to ghcr.io/astep-aau.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  NAME: travel-time-prediction-gr10
+  IMAGE: ghcr.io/astep-aau/travel-time-prediction-gr10
+
+jobs:
+  build-and-push:
+    if: github.repository_owner == 'astep-aau'
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+
+      - name: log in to ghcr
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+
+  deploy:
+    needs: build-and-push
+    runs-on: self-hosted
+    env:
+      KUBECONFIG: /etc/k3s-kubeconfig
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+
+      - name: deploy
+        run: |
+          kubectl apply -f k8s/app.yaml
+          kubectl set image deployment/${{ env.NAME }} ${{ env.NAME }}=${{ env.IMAGE }}:${{ github.sha }} -n main
+          # Allow time for the road graph to load (see the startupProbe in k8s/app.yaml).
+          kubectl rollout status deployment/${{ env.NAME }} -n main --timeout=20m
