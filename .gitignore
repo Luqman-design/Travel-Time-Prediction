@@ -437,6 +437,8 @@ lerna-debug.log*
 dist/
 dist-ssr/
 .vite/
+playwright-report/
+test-results/
 *.tsbuildinfo
 
 # Python and machine-learning tooling

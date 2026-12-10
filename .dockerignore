@@ -1,0 +1,12 @@
+.git
+**/node_modules
+**/bin
+**/obj
+**/.venv
+**/__pycache__
+**/test-results
+**/playwright-report
+ml/models
+.env
+.env.*
+**/.DS_Store

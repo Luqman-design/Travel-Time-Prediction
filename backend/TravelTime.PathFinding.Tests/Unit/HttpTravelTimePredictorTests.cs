@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace TravelTime.PathFinding.Tests;
 
+[Trait("Category", "Unit")]
 public class HttpTravelTimePredictorTests
 {
     static readonly RouteSegment[] Segments =

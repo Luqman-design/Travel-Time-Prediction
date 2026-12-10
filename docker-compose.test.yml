@@ -1,0 +1,129 @@
+# Standalone test stack: never merges with docker-compose.yml or reads .env.
+# No host ports, production mounts, external DB or credentials. Each runner gets a new project.
+x-api: &api
+  build: ./backend
+  environment: &api-environment
+    ROUTING_CONNECTION_STRING: Host=db;Database=ttp_test;Username=ttp_test;Password=ttp_test
+    ROUTING_FALLBACK_SPEED_KMH: "36"
+    ML_PREDICTION_URL: http://ml-api:8001
+  depends_on:
+    setup:
+      condition: service_completed_successfully
+    ml-api:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000; printf 'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -1 <&3 | grep -q '200 OK'"]
+    interval: 2s
+    timeout: 3s
+    retries: 45
+
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    # This PostGIS tag is amd64; explicit emulation also supports Apple Silicon.
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: ttp_test
+      POSTGRES_USER: ttp_test
+      POSTGRES_PASSWORD: ttp_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      # The image's initialization server accepts Unix sockets before TCP is ready.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ttp_test -d ttp_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+
+  setup:
+    build:
+      context: .
+      dockerfile: tests/Dockerfile.ml
+    command: ["python", "/tests/setup_fixture.py"]
+    volumes:
+      - test-models:/test-models
+    depends_on:
+      db:
+        condition: service_healthy
+
+  ml-api:
+    build:
+      context: .
+      dockerfile: tests/Dockerfile.ml
+    volumes:
+      - test-models:/test-models:ro
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+
+  prediction-failure:
+    image: python:3.12-slim
+    command: ["python", "/tests/prediction_failure.py"]
+    volumes:
+      - ./tests/prediction_failure.py:/tests/prediction_failure.py:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+
+  api:
+    <<: *api
+
+  api-fallback:
+    <<: *api
+    environment:
+      <<: *api-environment
+      ML_PREDICTION_URL: http://prediction-failure:8001
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      prediction-failure:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+
+  backend-tests:
+    build:
+      context: .
+      dockerfile: tests/Dockerfile.backend
+    environment:
+      ROUTING_TEST_CONNECTION_STRING: Host=db;Database=ttp_test;Username=ttp_test;Password=ttp_test
+      ROUTING_TEST_API_URL: http://api:8000
+      ROUTING_TEST_FALLBACK_API_URL: http://api-fallback:8000
+      ROUTING_TEST_ML_URL: http://ml-api:8001
+      ROUTING_TEST_FAILURE_URL: http://prediction-failure:8001
+
+  e2e:
+    build:
+      context: .
+      dockerfile: tests/Dockerfile.playwright
+    environment:
+      E2E_BASE_URL: http://frontend
+      E2E_API_URL: http://api:8000
+    volumes:
+      - ./frontend/test-results:/repo/frontend/test-results
+
+volumes:
+  test-models:
+
+networks:
+  default:
+    internal: true

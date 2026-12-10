@@ -1,0 +1,8 @@
+# Keep the browser image version identical to @playwright/test in package-lock.json.
+FROM mcr.microsoft.com/playwright:v1.58.2-noble
+WORKDIR /repo/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend .
+COPY tests/fixtures /repo/tests/fixtures
+CMD ["npm", "run", "test:e2e"]

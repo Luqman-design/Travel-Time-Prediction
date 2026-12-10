@@ -1,5 +1,6 @@
 namespace TravelTime.PathFinding.Tests;
 
+[Trait("Category", "Unit")]
 public class RoadGraphTests
 {
     [Fact]
