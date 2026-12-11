@@ -6,3 +6,5 @@ matplotlib
 psycopg[binary]
 fastapi
 uvicorn
+pytest
+httpx

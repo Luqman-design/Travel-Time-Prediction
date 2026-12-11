@@ -125,6 +125,27 @@ docker compose restart ml-api                                    # after trainin
   Docker more memory, or add `--max-trips 500000`.
 * After changing the ML code, run `docker compose build ml-train ml-api` again.
 
+## Tests
+
+The tests in `tests/` check the data preparation, the historical fallback order, the features, the
+route prediction and the prediction service against a tiny hand-made road network. They need no
+database, no data files and no trained model, and run in a few seconds:
+
+```powershell
+cd ml
+python -m pytest                                          # locally, with the venv active
+docker compose run --rm ml-train python -m pytest /app/ml   # or in Docker (from the repository root)
+```
+
+| file | report | what it checks |
+|---|---|---|
+| `test_preparation.py` | 6.3.1, 6.3.4 | trip window trimming, cleaning rules, split modes, driven fractions |
+| `test_historical.py` | 6.3.3 | fallback levels 0-3, leave-one-out, weekday/weekend groups, save/load |
+| `test_features.py` | 6.3.2, 6.3.4 | feature columns, one-hot groups, missing speed limits, cyclic time, standardisation |
+| `test_route.py` | 6.6.2, 6.4 | moving entry times, driven fractions, fallback for non-positive predictions |
+| `test_models.py` | 6.4, 6.5 | the network learns, early stopping keeps the best epoch |
+| `test_service.py` | 4.2.4 | time zones, input validation (422), missing model (503), REST predictions |
+
 ## Prediction service
 
 ```powershell

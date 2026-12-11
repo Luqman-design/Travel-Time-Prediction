@@ -11,6 +11,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY src ./src
+COPY tests ./tests
+COPY pytest.ini .
 WORKDIR /app/ml/src
 
 # The Model Store (trained models + data cache) is mounted from the host at /app/ml/models,

@@ -14,6 +14,7 @@ The segments list is exactly the `segments` array the backend's /travel-time alr
 """
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import List, Optional
 
@@ -22,7 +23,6 @@ from pydantic import BaseModel, Field
 
 from predict import TravelTimePredictor
 
-app = FastAPI(title="Travel time prediction (ML)")
 _predictor: Optional[TravelTimePredictor] = None
 NO_MODEL = "No trained model found. Run training first (python train.py, or docker compose run --rm ml-train)."
 
@@ -49,12 +49,16 @@ class PredictRequest(BaseModel):
     segments: List[Segment]
 
 
-@app.on_event("startup")
-def _load():
+@asynccontextmanager
+async def lifespan(_app):
     try:
-        predictor()
+        predictor()                   # load the model once at startup
     except HTTPException:
         print(NO_MODEL, flush=True)   # keep running; /health and /predict answer 503 until trained
+    yield
+
+
+app = FastAPI(title="Travel time prediction (ML)", lifespan=lifespan)
 
 
 @app.get("/health")
