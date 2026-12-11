@@ -22,7 +22,7 @@ export type TravelTimeResult = {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, init);
-  if (!res.ok) throw new Error(`Fejl ${res.status}: ${await res.text()}`);
+  if (!res.ok) throw new Error(`Error ${res.status}: ${await res.text()}`);
   return res.json();
 }
 
