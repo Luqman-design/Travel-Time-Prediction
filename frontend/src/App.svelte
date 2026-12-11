@@ -29,7 +29,7 @@
     try {
       [roads, places] = await Promise.all([getRoads(), getPlaces()]);
     } catch (e) {
-      error = `Kunne ikke hente kortdata fra backenden. Kører den? (${message(e)})`;
+      error = `Could not load map data from the backend. Is it running? (${message(e)})`;
     }
   });
 
@@ -42,7 +42,7 @@
       // Efter start er sat, går næste klik til destinationen
       if (which === 'origin' && !pins.destination) active = 'destination';
     } catch (e) {
-      error = `Kunne ikke finde nærmeste vej: ${message(e)}`;
+      error = `Could not find the nearest road: ${message(e)}`;
       // Sæt pin'en tilbage, hvis den blev trukket et sted hen, vi ikke kunne snappe
       if (pins[which]) pins[which] = { ...pins[which] };
     }
@@ -77,14 +77,14 @@
   }
 
   const fields: { which: Which; label: string; placeholder: string }[] = [
-    { which: 'origin', label: 'Fra (A)', placeholder: 'Klik på kortet for at sætte start' },
-    { which: 'destination', label: 'Til (B)', placeholder: 'Klik på kortet for at sætte destination' },
+    { which: 'origin', label: 'From (A)', placeholder: 'Click the map to set the start' },
+    { which: 'destination', label: 'To (B)', placeholder: 'Click the map to set the destination' },
   ];
 </script>
 
 <main>
   <section class="panel">
-    <h1>Rejsetid i Beijing</h1>
+    <h1>Travel time in Beijing</h1>
 
     {#each fields as f (f.which)}
       <div class="field" class:active={active === f.which}>
@@ -96,27 +96,27 @@
           placeholder={f.placeholder}
           onfocus={() => (active = f.which)}
         />
-        <select aria-label="Hurtigvalg for {f.label}" onchange={(e) => choosePlace(f.which, e)}>
-          <option value="">Eller vælg et kendt sted…</option>
+        <select aria-label="Quick pick for {f.label}" onchange={(e) => choosePlace(f.which, e)}>
+          <option value="">Or choose a known place…</option>
           {#each places as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
         </select>
       </div>
     {/each}
 
     <p class="hint">
-      Næste klik på kortet sætter <strong>{active === 'origin' ? 'start (A)' : 'destination (B)'}</strong>.
-      Klik i et felt for at skifte. Pins kan trækkes.
+      The next click on the map sets <strong>{active === 'origin' ? 'start (A)' : 'destination (B)'}</strong>.
+      Click a field to switch. Pins can be dragged.
     </p>
 
-    <label class="field">Afgang
+    <label class="field">Departure
       <input type="datetime-local" bind:value={departureTime} />
     </label>
 
     <div class="buttons">
       <button onclick={calculate} disabled={!pins.origin || !pins.destination || loading}>
-        {loading ? 'Beregner…' : 'Udregn rejsetid'}
+        {loading ? 'Calculating…' : 'Calculate travel time'}
       </button>
-      <button class="secondary" onclick={clearPins}>Ryd</button>
+      <button class="secondary" onclick={clearPins}>Clear</button>
     </div>
 
     {#if error}<p class="error">{error}</p>{/if}
