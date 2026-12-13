@@ -69,8 +69,8 @@ test('snaps map pins and draws a real route with ML travel time, distance and so
   await page.goto('/');
   expect((await roads).status()).toBe(200);
   expect((await places).status()).toBe(200);
-  await expect(page.getByRole('heading', { name: 'Rejsetid i Beijing' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Udregn rejsetid' })).toBeDisabled();
+  await expect(page.getByRole('heading', { name: 'Travel time in Beijing' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Calculate travel time' })).toBeDisabled();
   for (const zoom of [12, 13, 14]) {
     await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
     // Zoom animation starts on a future frame. Wait for the target level first;
@@ -81,9 +81,9 @@ test('snaps map pins and draws a real route with ML travel time, distance and so
   }
   const origin = await placePin(page, 'origin', fixture.origin, fixture.snapped_origin, '0');
   const destination = await placePin(page, 'destination', fixture.destination, fixture.snapped_destination, '2');
-  await page.getByLabel('Afgang').fill(fixture.departures[0].time.slice(0, 16));
+  await page.getByLabel('Departure').fill(fixture.departures[0].time.slice(0, 16));
   const calculated = page.waitForResponse(response => response.url() === `${api}/travel-time` && response.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Udregn rejsetid' }).click();
+  await page.getByRole('button', { name: 'Calculate travel time' }).click();
   const response = await calculated;
   expect(response.status()).toBe(200);
   const sent = response.request().postDataJSON();
