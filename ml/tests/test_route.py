@@ -12,14 +12,12 @@ T = MONDAY_8
 
 
 class Recorder:
-    """Stub segment predictor: every segment takes `seconds`; remembers the entry times it saw."""
-
     def __init__(self, seconds=100.0):
         self.seconds, self.calls = seconds, []
 
-    def predict_segments(self, seg, ts):
-        self.calls.append((list(seg), list(ts)))
-        return np.full(len(seg), self.seconds), np.zeros(len(seg), dtype=bool)
+    def predict_segments(self, segment_ids, entry_times):
+        self.calls.append((list(segment_ids), list(entry_times)))
+        return np.full(len(segment_ids), self.seconds), np.zeros(len(segment_ids), dtype=bool)
 
 
 def test_total_is_the_sum_of_driven_parts():
@@ -29,10 +27,10 @@ def test_total_is_the_sum_of_driven_parts():
 
 
 def test_each_segment_is_entered_when_the_previous_one_ends():
-    rec = Recorder(100)
-    predict_routes(rec, [0, 3], [0, 1, 2], [0.5, 1.0, 1.0], [T])
-    entry_times = [ts[0] for _, ts in rec.calls]
-    assert entry_times == [T, T + 50, T + 150]               # tau_{i+1} = tau_i + t_i
+    recorder = Recorder(100)
+    predict_routes(recorder, [0, 3], [0, 1, 2], [0.5, 1.0, 1.0], [T])
+    entry_times = [times[0] for _, times in recorder.calls]
+    assert entry_times == [T, T + 50, T + 150]
 
 
 def test_several_routes_of_different_length_are_predicted_together():

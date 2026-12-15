@@ -66,18 +66,19 @@ class TravelTimePredictor:
         """
         if not segments:
             return {"travel_time_seconds": 0.0, "segments": 0, "fallback_segments": 0, "model": self.model_name}
-        ids = np.array([int(s["segment_id"]) for s in segments], dtype=np.int64)
-        if ids.min() < 0 or ids.max() >= self.net.n_edges:
+        segment_ids = np.array([int(segment["segment_id"]) for segment in segments], dtype=np.int64)
+        if segment_ids.min() < 0 or segment_ids.max() >= self.net.n_edges:
             raise ValueError("unknown segment_id in route")
-        frac = np.array([float(s.get("to_fraction", 1.0)) - float(s.get("from_fraction", 0.0))
-                         for s in segments])
-        if (frac < 0).any() or (frac > 1).any():
+        fractions = np.array([float(segment.get("to_fraction", 1.0)) - float(segment.get("from_fraction", 0.0))
+                              for segment in segments])
+        if (fractions < 0).any() or (fractions > 1).any():
             raise ValueError("fractions must satisfy 0 <= from_fraction <= to_fraction <= 1")
-        ts = to_dataset_clock(departure)
-        total, rate = predict_routes(self.predictor, [0, len(ids)], ids, frac, [ts])
-        return {"travel_time_seconds": float(total[0]), "segments": int(len(ids)),
-                "fallback_segments": int(round(rate * len(ids))), "model": self.model_name,
-                "departure_beijing": datetime.fromtimestamp(ts, timezone.utc).replace(tzinfo=BEIJING).isoformat()}
+        departure_ts = to_dataset_clock(departure)
+        totals, fallback_rate = predict_routes(self.predictor, [0, len(segment_ids)], segment_ids, fractions,
+                                               [departure_ts])
+        return {"travel_time_seconds": float(totals[0]), "segments": int(len(segment_ids)),
+                "fallback_segments": int(round(fallback_rate * len(segment_ids))), "model": self.model_name,
+                "departure_beijing": datetime.fromtimestamp(departure_ts, timezone.utc).replace(tzinfo=BEIJING).isoformat()}
 
 
 if __name__ == "__main__":

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import copy
 import itertools
-import time
 
 import numpy as np
 from sklearn.ensemble import HistGradientBoostingRegressor
@@ -48,30 +47,33 @@ class MLPWithValidation:
         self.y_scale = 1.0
         self.history = []
 
-    def fit(self, X, y, Xv, yv, log=None):
-        self.y_scale = float(np.std(y)) or 1.0
-        best, best_state, bad = np.inf, None, 0
+    def fit(self, X_train, y_train, X_valid, y_valid, log=None):
+        self.y_scale = float(np.std(y_train)) or 1.0
+        best_mse, best_weights, epochs_without_improvement = np.inf, None, 0
         for epoch in range(1, self.params["max_epochs"] + 1):
-            t = time.time()
-            self.net.partial_fit(X, y / self.y_scale)
-            val = float(np.mean((self.net.predict(Xv) * self.y_scale - yv) ** 2))
-            self.history.append({"epoch": epoch, "train_loss": float(self.net.loss_), "valid_mse": val})
-            if log:
-                log(f"    epoch {epoch:2d}  valid RMSE {np.sqrt(val):7.2f} s  ({time.time() - t:.0f}s)")
-            if not np.isfinite(val):
+            self.net.partial_fit(X_train, y_train / self.y_scale)
+            valid_mse = float(np.mean((self.predict(X_valid) - y_valid) ** 2))
+            self._record_epoch(epoch, valid_mse, log)
+            if not np.isfinite(valid_mse):
                 break
-            if val < best * (1 - config.MLP_MIN_IMPROVEMENT):
-                best, best_state, bad = val, (copy.deepcopy(self.net.coefs_), copy.deepcopy(self.net.intercepts_)), 0
+            if valid_mse < best_mse * (1 - config.MLP_MIN_IMPROVEMENT):
+                best_mse, epochs_without_improvement = valid_mse, 0
+                best_weights = (copy.deepcopy(self.net.coefs_), copy.deepcopy(self.net.intercepts_))
             else:
-                bad += 1
-                if bad >= self.params["patience"]:
+                epochs_without_improvement += 1
+                if epochs_without_improvement >= self.params["patience"]:
                     break
-        if best_state is not None:
-            self.net.coefs_, self.net.intercepts_ = best_state
+        if best_weights is not None:
+            self.net.coefs_, self.net.intercepts_ = best_weights
         self.best_epoch = int(np.argmin([h["valid_mse"] if np.isfinite(h["valid_mse"]) else np.inf
                                          for h in self.history])) + 1
-        self.valid_mse = best
+        self.valid_mse = best_mse
         return self
+
+    def _record_epoch(self, epoch, valid_mse, log):
+        self.history.append({"epoch": epoch, "train_loss": float(self.net.loss_), "valid_mse": valid_mse})
+        if log:
+            log(f"    epoch {epoch:2d}  valid RMSE {np.sqrt(valid_mse):7.2f} s")
 
     def predict(self, X):
         return self.net.predict(X) * self.y_scale
@@ -111,9 +113,9 @@ class FixedSpeedPredictor:
     def __init__(self, features):
         self.net, self.speed = features.net, features.hist.fixed_speed
 
-    def predict_segments(self, seg, ts):
-        d = self.net.length[seg] / self.speed
-        return d, np.zeros(len(d), dtype=bool)
+    def predict_segments(self, segment_ids, entry_times):
+        durations = self.net.length[segment_ids] / self.speed
+        return durations, np.zeros(len(durations), dtype=bool)
 
 
 class HistoricalPredictor:
@@ -122,17 +124,17 @@ class HistoricalPredictor:
     def __init__(self, features):
         self.features = features
 
-    def predict_segments(self, seg, ts):
-        d, *_ = self.features.hist.lookup(seg, ts)
-        return d, np.zeros(len(d), dtype=bool)
+    def predict_segments(self, segment_ids, entry_times):
+        durations, *_ = self.features.hist.lookup(segment_ids, entry_times)
+        return durations, np.zeros(len(durations), dtype=bool)
 
 
 class LearnedPredictor:
     def __init__(self, name, features, estimator):
         self.name, self.features, self.estimator = name, features, estimator
 
-    def predict_segments(self, seg, ts):
-        X, hval = self.features.build(seg, ts)
-        d = self.estimator.predict(X)
-        bad = ~np.isfinite(d) | (d <= 0)
-        return np.where(bad, hval, d), bad
+    def predict_segments(self, segment_ids, entry_times):
+        X, historical_value = self.features.build(segment_ids, entry_times)
+        durations = self.estimator.predict(X)
+        replaced = ~np.isfinite(durations) | (durations <= 0)
+        return np.where(replaced, historical_value, durations), replaced
