@@ -209,20 +209,20 @@ class OsmRoadNetwork : IRoadNetwork
     /// <summary>Projects <paramref name="position"/> onto every piece of one segment and keeps the closest.</summary>
     SegmentHit Project(Coordinate position, int index)
     {
-        var s = _segments[index];
+        var segment = _segments[index];
 
         // Flat projection: at Beijing's latitude a degree of longitude is shorter than a
         // degree of latitude, so longitudes are scaled by cos(latitude). Fine at city scale.
         // Use the segment's own latitude, as Slice does, so both agree on the fraction.
-        double k = Math.Cos(s.Lats[0] * Math.PI / 180);
+        double k = Math.Cos(segment.Lats[0] * Math.PI / 180);
 
         double bestDistance = double.MaxValue, bestAlong = 0, travelled = 0;
         Coordinate bestPoint = position;
 
-        for (int i = 0; i < s.Lats.Length - 1; i++)
+        for (int i = 0; i < segment.Lats.Length - 1; i++)
         {
-            double dx = (s.Lons[i + 1] - s.Lons[i]) * k, dy = s.Lats[i + 1] - s.Lats[i];
-            double px = (position.Lon - s.Lons[i]) * k, py = position.Lat - s.Lats[i];
+            double dx = (segment.Lons[i + 1] - segment.Lons[i]) * k, dy = segment.Lats[i + 1] - segment.Lats[i];
+            double px = (position.Lon - segment.Lons[i]) * k, py = position.Lat - segment.Lats[i];
             double pieceLength = Math.Sqrt(dx * dx + dy * dy);
 
             // t = how far along this piece the closest point lies (0 = start, 1 = end)
@@ -235,8 +235,8 @@ class OsmRoadNetwork : IRoadNetwork
                 bestDistance = distance;
                 bestAlong = travelled + t * pieceLength;
                 bestPoint = new Coordinate(
-                    s.Lats[i] + (s.Lats[i + 1] - s.Lats[i]) * t,
-                    s.Lons[i] + (s.Lons[i + 1] - s.Lons[i]) * t);
+                    segment.Lats[i] + (segment.Lats[i + 1] - segment.Lats[i]) * t,
+                    segment.Lons[i] + (segment.Lons[i + 1] - segment.Lons[i]) * t);
             }
 
             travelled += pieceLength;
