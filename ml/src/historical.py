@@ -29,6 +29,8 @@ class HistoricalLookup:
     def __init__(self, net: RoadNetwork, day_mode="dow", interval_min=60, min_count=3):
         self.net = net
         self.day_mode, self.interval_min, self.min_count = day_mode, int(interval_min), int(min_count)
+        if self.min_count < 1:
+            raise ValueError("min_count must be at least 1")
         self.n_days = 7 if day_mode == "dow" else 2
         self.per_day = 1440 // self.interval_min
         self.n_slots = self.n_days * self.per_day
@@ -58,32 +60,38 @@ class HistoricalLookup:
         return self
 
     # ------------------------------------------------------------------ lookup
-    def lookup(self, seg, ts, own_duration=None):
+    def lookup(self, segment_ids, entry_times, own_duration=None):
         """
         Returns (historical duration s, fallback level 0-3, slot count, segment count).
         own_duration: for training rows, the row's own duration is removed from the sums
         (leave-one-out), so a training example never sees its own target.
         """
-        seg = np.asarray(seg, dtype=np.int64)
-        keys = seg * self.n_slots + self.slot_of(ts)
-        idx = np.searchsorted(self.keys, keys)
-        idx_c = np.minimum(idx, len(self.keys) - 1)
-        found = self.keys[idx_c] == keys
-        s1 = np.where(found, self.key_sum[idx_c], 0.0)
-        c1 = np.where(found, self.key_cnt[idx_c], 0)
-        s2, c2 = self.seg_sum[seg].copy(), self.seg_cnt[seg].copy()
+        segment_ids = np.asarray(segment_ids, dtype=np.int64)
+        keys = segment_ids * self.n_slots + self.slot_of(entry_times)
+        position = np.minimum(np.searchsorted(self.keys, keys), len(self.keys) - 1)
+        found = self.keys[position] == keys
+        slot_sum = np.where(found, self.key_sum[position], 0.0)
+        slot_count = np.where(found, self.key_cnt[position], 0)
+        segment_sum = self.seg_sum[segment_ids].copy()
+        segment_count = self.seg_cnt[segment_ids].copy()
         if own_duration is not None:
-            s1, c1 = s1 - own_duration, c1 - 1
-            s2, c2 = s2 - own_duration, c2 - 1
-        L = self.net.length[seg]
-        v3 = L / self.class_speed[self.net.road_class[seg]]
-        v4 = L / self.fixed_speed
-        level = np.where(c1 >= self.min_count, 0,
-                         np.where(c2 >= self.min_count, 1, np.where(np.isfinite(v3), 2, 3)))
-        value = np.select(
-            [level == 0, level == 1, level == 2],
-            [s1 / np.maximum(c1, 1), s2 / np.maximum(c2, 1), v3], default=v4)
-        return value, level, np.maximum(c1, 0), np.maximum(c2, 0)
+            slot_sum, slot_count = slot_sum - own_duration, slot_count - 1
+            segment_sum, segment_count = segment_sum - own_duration, segment_count - 1
+        length = self.net.length[segment_ids]
+        road_type_value = length / self.class_speed[self.net.road_class[segment_ids]]
+
+        level = np.full(len(segment_ids), 3)
+        value = length / self.fixed_speed
+        has_road_type = np.isfinite(road_type_value)
+        level[has_road_type] = 2
+        value[has_road_type] = road_type_value[has_road_type]
+        has_segment = segment_count >= self.min_count
+        level[has_segment] = 1
+        value[has_segment] = segment_sum[has_segment] / segment_count[has_segment]
+        has_slot = slot_count >= self.min_count
+        level[has_slot] = 0
+        value[has_slot] = slot_sum[has_slot] / slot_count[has_slot]
+        return value, level, np.maximum(slot_count, 0), np.maximum(segment_count, 0)
 
     # ------------------------------------------------------------------ storage
     def save(self, path):

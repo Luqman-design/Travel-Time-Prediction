@@ -15,23 +15,28 @@ from __future__ import annotations
 import numpy as np
 
 
-def predict_routes(predictor, edge_ptr, edge_id, fraction, departure_ts, return_segments=False):
-    edge_ptr = np.asarray(edge_ptr, dtype=np.int64)
-    edge_id = np.asarray(edge_id, dtype=np.int64)
-    fraction = np.asarray(fraction, dtype=np.float64)
-    counts = np.diff(edge_ptr)
-    tau = np.asarray(departure_ts, dtype=np.float64).copy()
-    total = np.zeros(len(counts))
-    seg_time = np.zeros(len(edge_id))
-    replaced = 0
-    for k in range(int(counts.max()) if len(counts) else 0):
-        active = np.nonzero(counts > k)[0]
-        idx = edge_ptr[active] + k
-        d, bad = predictor.predict_segments(edge_id[idx], tau[active])
-        t = d * fraction[idx]
-        seg_time[idx] = t
-        tau[active] += t
-        total[active] += t
-        replaced += int(bad.sum())
-    rate = replaced / max(len(edge_id), 1)
-    return (total, rate, seg_time) if return_segments else (total, rate)
+def predict_routes(predictor, route_bounds, segment_ids, fractions, departure_times, return_segments=False):
+    """
+    route_bounds: route r consists of the positions route_bounds[r] .. route_bounds[r + 1] - 1
+    in segment_ids and fractions, so it has one more entry than there are routes.
+    """
+    route_bounds = np.asarray(route_bounds, dtype=np.int64)
+    segment_ids = np.asarray(segment_ids, dtype=np.int64)
+    fractions = np.asarray(fractions, dtype=np.float64)
+    route_lengths = np.diff(route_bounds)
+    entry_times = np.asarray(departure_times, dtype=np.float64).copy()
+    totals = np.zeros(len(route_lengths))
+    segment_times = np.zeros(len(segment_ids))
+    fallbacks = 0
+    longest_route = int(route_lengths.max()) if len(route_lengths) else 0
+    for step in range(longest_route):
+        routes = np.nonzero(route_lengths > step)[0]
+        positions = route_bounds[routes] + step
+        durations, replaced = predictor.predict_segments(segment_ids[positions], entry_times[routes])
+        driven_times = durations * fractions[positions]
+        segment_times[positions] = driven_times
+        entry_times[routes] += driven_times
+        totals[routes] += driven_times
+        fallbacks += int(replaced.sum())
+    fallback_rate = fallbacks / max(len(segment_ids), 1)
+    return (totals, fallback_rate, segment_times) if return_segments else (totals, fallback_rate)

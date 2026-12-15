@@ -68,8 +68,9 @@ def health():
 
 
 @app.post("/predict")
-def predict(req: PredictRequest):
+def predict(request: PredictRequest):
     try:
-        return predictor().predict([s.model_dump() for s in req.segments], req.departure_time)
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        return predictor().predict([segment.model_dump() for segment in request.segments],
+                                   request.departure_time)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error))
