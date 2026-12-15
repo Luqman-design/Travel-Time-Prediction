@@ -199,10 +199,10 @@ class OsmRoadNetwork : IRoadNetwork
         if (hits.Count == 0)
             return hits;
 
-        var nearest = hits.Min(h => h.DistanceMeters);
+        var nearest = hits.Min(hit => hit.DistanceMeters);
         return hits
-            .Where(h => h.DistanceMeters <= nearest + SameSpotToleranceMeters)
-            .OrderBy(h => h.DistanceMeters)
+            .Where(hit => hit.DistanceMeters <= nearest + SameSpotToleranceMeters)
+            .OrderBy(hit => hit.DistanceMeters)
             .ToList();
     }
 
@@ -214,29 +214,29 @@ class OsmRoadNetwork : IRoadNetwork
         // Flat projection: at Beijing's latitude a degree of longitude is shorter than a
         // degree of latitude, so longitudes are scaled by cos(latitude). Fine at city scale.
         // Use the segment's own latitude, as Slice does, so both agree on the fraction.
-        double k = Math.Cos(segment.Lats[0] * Math.PI / 180);
+        double longitudeScale = Math.Cos(segment.Lats[0] * Math.PI / 180);
 
         double bestDistance = double.MaxValue, bestAlong = 0, travelled = 0;
         Coordinate bestPoint = position;
 
         for (int i = 0; i < segment.Lats.Length - 1; i++)
         {
-            double dx = (segment.Lons[i + 1] - segment.Lons[i]) * k, dy = segment.Lats[i + 1] - segment.Lats[i];
-            double px = (position.Lon - segment.Lons[i]) * k, py = position.Lat - segment.Lats[i];
+            double dx = (segment.Lons[i + 1] - segment.Lons[i]) * longitudeScale, dy = segment.Lats[i + 1] - segment.Lats[i];
+            double px = (position.Lon - segment.Lons[i]) * longitudeScale, py = position.Lat - segment.Lats[i];
             double pieceLength = Math.Sqrt(dx * dx + dy * dy);
 
-            // t = how far along this piece the closest point lies (0 = start, 1 = end)
-            double t = pieceLength == 0 ? 0 : Math.Clamp((px * dx + py * dy) / (pieceLength * pieceLength), 0, 1);
-            double ex = dx * t - px, ey = dy * t - py;
+            // pieceFraction = how far along this piece the closest point lies (0 = start, 1 = end)
+            double pieceFraction = pieceLength == 0 ? 0 : Math.Clamp((px * dx + py * dy) / (pieceLength * pieceLength), 0, 1);
+            double ex = dx * pieceFraction - px, ey = dy * pieceFraction - py;
             double distance = Math.Sqrt(ex * ex + ey * ey) * MetersPerDegreeLat;
 
             if (distance < bestDistance)
             {
                 bestDistance = distance;
-                bestAlong = travelled + t * pieceLength;
+                bestAlong = travelled + pieceFraction * pieceLength;
                 bestPoint = new Coordinate(
-                    segment.Lats[i] + (segment.Lats[i + 1] - segment.Lats[i]) * t,
-                    segment.Lons[i] + (segment.Lons[i + 1] - segment.Lons[i]) * t);
+                    segment.Lats[i] + (segment.Lats[i + 1] - segment.Lats[i]) * pieceFraction,
+                    segment.Lons[i] + (segment.Lons[i + 1] - segment.Lons[i]) * pieceFraction);
             }
 
             travelled += pieceLength;
